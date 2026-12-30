@@ -1,4 +1,4 @@
-"""Entry point for `uvicorn app:app`."""
+"""Entry point: `uvicorn app:app` locally, and the file Vercel detects."""
 
 from api.app import app
 
