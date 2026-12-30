@@ -249,7 +249,10 @@
                 padding: 16px;
             }
         }
-            .demo-note { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #fef3c7; color: #78350f; }
+            li, p, pre, strong, .mini-card { overflow-wrap: anywhere; }
+        .mini-card, .result-block, .meta-item { min-width: 0; }
+        .result-block { grid-template-columns: minmax(0, 1fr); }
+        .demo-note { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #fef3c7; color: #78350f; }
     </style>
 </head>
 <body>
@@ -678,10 +681,10 @@
                 return;
             }
             const ragDocs = (data.rag_documents || []).map(doc => `
-                <li>${esc(doc.source)} | chunks: ${esc(doc.chunks)} | type: ${esc(doc.doc_type || "-")}${esc(doc.path ? ` | ${doc.path}` : "")}${esc(doc.created_at ? ` | ${doc.created_at}` : "")}</li>
+                <li>${esc(doc.source)} | chunks: ${esc(doc.chunks)} | type: ${esc(doc.doc_type || "-")}${esc(doc.created_at ? ` | ${doc.created_at}` : "")}</li>
             `).join("");
             const storedDocs = (data.stored_documents || []).map(doc => `
-                <li>${esc(doc.source)}${esc(doc.path ? ` | ${doc.path}` : "")}${esc(doc.created_at ? ` | ${doc.created_at}` : "")}</li>
+                <li>${esc(doc.source)}${esc(doc.created_at ? ` | ${doc.created_at}` : "")}</li>
             `).join("");
             panel.innerHTML = `
                 <div class="result-block">
