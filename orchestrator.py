@@ -1,4 +1,5 @@
 import re
+from uuid import uuid4
 
 try:
     from agents.interaction_agent import InteractionAgent
@@ -38,15 +39,15 @@ class SystemOrchestrator:
         self.latest_case_inputs[patient_id] = normalized.model_dump()
         self.storage.save_case(patient_id, normalized)
         structured = self._process_with_interaction_agent(normalized)
-        decision = self.mediator_agent.process_structured_data(structured)
+        decision = self.mediator_agent.process_structured_data(structured, reported=normalized.symptoms or "")
         self.decision_contexts[patient_id] = self.mediator_agent.get_last_context()
         self.last_decisions[patient_id] = decision
         return self._handle_decision(patient_id, decision, origin="patient_submit")
 
     def process_doctor_feedback(self, feedback):
-        patient_id = feedback.patient_id if feedback.patient_id in self.pending_decisions else self._latest_pending_id()
+        patient_id = self._resolve_patient(feedback.patient_id, self.pending_decisions)
         if not patient_id:
-            return self._error_response("No pending decision found for doctor feedback.")
+            return self._error_response("No pending decision for this patient. Check the patient ID.")
         updated = self.mediator_agent.process_doctor_feedback(self.pending_decisions[patient_id], feedback)
         self.pending_decisions.pop(patient_id, None)
         self.last_decisions[patient_id] = updated
@@ -67,10 +68,24 @@ class SystemOrchestrator:
         )
 
     def process_patient_feedback(self, feedback):
-        patient_id = feedback.patient_id or self._latest_known_id()
+        patient_id = self._resolve_patient(feedback.patient_id, self.last_decisions)
         current = self.pending_decisions.get(patient_id) or self.last_decisions.get(patient_id)
-        if not patient_id or current is None:
-            return self._error_response("No prior patient decision found for feedback.")
+        if current is None:
+            return self._error_response("No earlier decision for this patient. Check the patient ID.")
+        news = [feedback.new_symptoms, feedback.notes_for_modification, *feedback.questions]
+        if not any((item or "").strip() for item in news):
+            # A plain confirmation changes nothing and must not reopen a reviewed case.
+            self.storage.save_feedback(patient_id, "patient", feedback)
+            pending = patient_id in self.pending_decisions
+            return self._response_payload(
+                status="doctor_review_required" if pending else "plan_delivered",
+                next_action="doctor_review" if pending else "continue_current_plan",
+                patient_id=patient_id,
+                decision=current,
+                patient_message=self.last_patient_messages.get(patient_id),
+                case_state=self._case_state(patient_id, pending, self.mentor_states.get(patient_id)),
+                context=self.decision_contexts.get(patient_id, self._empty_context()),
+            )
         updated = self.mediator_agent.process_patient_feedback(current, feedback)
         self.decision_contexts[patient_id] = self.mediator_agent.get_last_context()
         self.last_decisions[patient_id] = updated
@@ -277,16 +292,14 @@ class SystemOrchestrator:
 
     def _patient_id(self, patient_info):
         patient_id = str((patient_info or {}).get("patient_id") or "").strip()
-        return patient_id or f"patient-{len(self.last_decisions) + len(self.pending_decisions) + 1}"
+        return patient_id or f"patient-{uuid4().hex[:8]}"
 
-    def _latest_pending_id(self):
-        return next(reversed(self.pending_decisions), None) if self.pending_decisions else None
-
-    def _latest_known_id(self):
-        for mapping in (self.pending_decisions, self.last_decisions):
-            if mapping:
-                return next(reversed(mapping))
-        return None
+    def _resolve_patient(self, requested, cases):
+        """The requested patient, or the only one there is when none is named."""
+        requested = (requested or "").strip()
+        if requested:
+            return requested if requested in cases else None
+        return next(iter(cases)) if len(cases) == 1 else None
 
     def _empty_context(self):
         return {

@@ -1,24 +1,18 @@
 import json
-import os
 import re
 
-from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain.agents.structured_output import ToolStrategy
-from langchain_openai import ChatOpenAI
-from langgraph.checkpoint.memory import InMemorySaver
 
+from agents.llm import make_model
 from schemas.patient_input import PatientInput
 from schemas.structured_patient_data import StructuredPatientData
-
-load_dotenv()
-
 
 class InteractionAgent:
     """Agent responsible for parsing raw multi-modal inputs."""
 
     def __init__(self):
-        self.model = self._build_model()
+        self.model = make_model()
         self.system_prompt = """
 You are a medical data structuring assistant.
 
@@ -40,47 +34,22 @@ Rules:
                 self.agent = create_agent(
                     model=self.model,
                     system_prompt=self.system_prompt,
-                    checkpointer=InMemorySaver(),
                     response_format=ToolStrategy(StructuredPatientData),
                 )
             except Exception:
                 self.agent = None
 
-    def process_raw_input(self, raw_input: PatientInput, thread_id="1") -> StructuredPatientData:
+    def process_raw_input(self, raw_input: PatientInput) -> StructuredPatientData:
         if self.agent is not None:
             try:
-                result = self.agent.invoke(
-                    {"messages": self._prepare_messages(raw_input)},
-                    {"configurable": {"thread_id": thread_id}},
-                )
+                # No checkpointer: one patient's report never enters another's context.
+                result = self.agent.invoke({"messages": self._prepare_messages(raw_input)})
                 structured = result.get("structured_response")
                 if isinstance(structured, StructuredPatientData):
                     return structured
             except Exception:
                 pass
         return self._fallback_parse(raw_input)
-
-    def _build_model(self):
-        if os.getenv("OPENAI_API_KEY"):
-            try:
-                return ChatOpenAI(
-                    model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-                    api_key=os.getenv("OPENAI_API_KEY"),
-                    temperature=0,
-                )
-            except Exception:
-                return None
-        if os.getenv("GITHUB_TOKEN"):
-            try:
-                return ChatOpenAI(
-                    model=os.getenv("GITHUB_MODEL", "gpt-4o"),
-                    api_key=os.getenv("GITHUB_TOKEN"),
-                    base_url="https://models.inference.ai.azure.com",
-                    temperature=0,
-                )
-            except Exception:
-                return None
-        return None
 
     def _prepare_messages(self, raw_input: PatientInput):
         file_context = []

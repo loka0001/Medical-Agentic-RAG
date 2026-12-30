@@ -1,34 +1,53 @@
 import json
-import os
 import re
 
-from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
-
+from agents.llm import make_model
 from schemas import MediatorDecision, RecoveryPlan, RecoveryPlanStep, RiskLevel, StructuredPatientData
 
-load_dotenv()
+_ARABIC_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "’": "'"})
+_DIACRITICS = re.compile(r"[\u064B-\u065F\u0670\u0640]")
+_NEGATION = re.compile(
+    r"(\b(no|not|without|denies|denied|watch for|monitor for|seek care if|if you have)|لا يوجد|بدون|ليس)\s*$"
+)
+
+
+def normalise(text: str) -> str:
+    """Lower-case and fold Arabic spelling variants so "ألم" and "الم" match."""
+    return _DIACRITICS.sub("", (text or "").lower()).translate(_ARABIC_FOLD)
 
 
 class MediatorAgent:
     CRITICAL_TERMS = [
         "heavy bleeding",
         "uncontrolled bleeding",
+        "bleeding heavily",
         "difficulty breathing",
+        "shortness of breath",
+        "short of breath",
         "cannot breathe",
+        "can't breathe",
+        "not able to breathe",
+        "unable to breathe",
         "chest pain",
         "loss of consciousness",
-        "fainting",
+        "lost consciousness",
+        "passed out",
+        "faint",
         "seizure",
         "نزيف شديد",
         "صعوبة تنفس",
+        "صعوبة في التنفس",
+        "ضيق تنفس",
+        "ضيق في التنفس",
         "ألم صدر",
+        "ألم في الصدر",
         "إغماء",
     ]
     HIGH_TERMS = [
         "pus",
         "foul smell",
         "wound opened",
+        "wound has opened",
         "severe pain",
         "persistent vomiting",
         "calf pain",
@@ -42,10 +61,12 @@ class MediatorAgent:
         "fever",
         "redness",
         "swelling",
+        "swollen",
         "discharge",
         "increasing pain",
         "warm wound",
         "missed dose",
+        "vomiting",
         "حمى",
         "سخونية",
         "احمرار",
@@ -56,12 +77,14 @@ class MediatorAgent:
 
     def __init__(self, rag_service=None):
         self.rag = rag_service
-        self.model = self._build_model()
+        self.model = make_model()
         self.last_context = self._empty_context()
 
-    def process_structured_data(self, data: StructuredPatientData) -> MediatorDecision:
+    def process_structured_data(self, data: StructuredPatientData, reported: str = "") -> MediatorDecision:
         combined = self._combined_text(data)
-        base_risk = self._screen_risk(combined)
+        # A model may rephrase or drop a symptom while structuring, so the rules
+        # also read exactly what the patient wrote.
+        base_risk = self._max_risk(self._screen_risk(combined), self._screen_risk(reported))
         context_results = self._retrieve_context_results(combined, k=3)
         context = [item.get("content", "").strip() for item in context_results if item.get("content")]
         self.last_context = self._build_context_payload(context_results)
@@ -81,7 +104,7 @@ class MediatorAgent:
             if self.last_context["summary"]:
                 reasons.append("Context summary: " + self.last_context["summary"])
         if analysis.get("possible_concerns"):
-            reasons.append("Possible concerns: " + ", ".join(analysis["possible_concerns"]))
+            reasons.append("Possible concerns: " + ", ".join(map(str, analysis["possible_concerns"])))
         if analysis.get("doctor_summary"):
             reasons.append("Doctor summary: " + analysis["doctor_summary"])
         if analysis.get("confidence_note"):
@@ -250,12 +273,15 @@ class MediatorAgent:
         return any(self._term_found(text, term) for term in terms)
 
     def _term_found(self, text: str, term: str) -> bool:
-        pattern = re.escape(term.lower())
-        for match in re.finditer(pattern, text):
-            prefix = text[max(0, match.start() - 60):match.start()].strip()
-            if re.search(r"(no|not|without|denies|denied|watch for|monitor for|seek care if|if you have|لا يوجد|بدون|ليس)\s*$", prefix):
-                continue
-            return True
+        text = normalise(text)
+        term = normalise(term)
+        # English terms must start a word, so "pus" does not match "campus".
+        start = r"(?<![a-z])" if term.isascii() else ""
+        # Very short terms must also end a word ("pushed" is not "pus").
+        end = r"(?![a-z])" if term.isascii() and len(term) <= 3 else ""
+        for match in re.finditer(start + re.escape(term) + end, text):
+            if not _NEGATION.search(text[max(0, match.start() - 60):match.start()].strip()):
+                return True
         return False
 
     def _llm_case_analysis(self, patient_data, context, base_risk):
@@ -311,28 +337,6 @@ class MediatorAgent:
         if not right or left == RiskLevel.CRITICAL:
             return left
         return right if self.RANK[right] > self.RANK[left] else left
-
-    def _build_model(self):
-        if os.getenv("OPENAI_API_KEY"):
-            try:
-                return ChatOpenAI(
-                    model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-                    api_key=os.getenv("OPENAI_API_KEY"),
-                    temperature=0,
-                )
-            except Exception:
-                return None
-        if os.getenv("GITHUB_TOKEN"):
-            try:
-                return ChatOpenAI(
-                    model=os.getenv("GITHUB_MODEL", "gpt-4o"),
-                    api_key=os.getenv("GITHUB_TOKEN"),
-                    base_url="https://models.inference.ai.azure.com",
-                    temperature=0,
-                )
-            except Exception:
-                return None
-        return None
 
     def _preview(self, text, limit=180):
         compact = " ".join((text or "").split())

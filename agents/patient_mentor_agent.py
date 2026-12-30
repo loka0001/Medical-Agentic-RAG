@@ -1,20 +1,15 @@
-import os
 import re
 from typing import List, Literal, Optional, Union
 
-from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 from langchain.agents import create_agent
 from langchain.agents.structured_output import ToolStrategy
-from langchain_openai import ChatOpenAI
 
+from agents.llm import make_model
 from schemas.mentor_state import MentorState
 from schemas.patient_feedback import PatientFeedback
 from schemas.recovery_plan import RecoveryPlan
-
-load_dotenv()
-
 
 class PatientUpdateDecision(BaseModel):
     action: Literal["completion", "question", "medical_review", "plan_modification"] = Field(
@@ -28,7 +23,7 @@ class PatientMentorAgent:
     """Agent responsible for mentoring the patient and tracking progress."""
 
     def __init__(self):
-        self.model = self._build_model()
+        self.model = make_model()
         self.system_prompt = """
 You are a patient update triage assistant.
 
@@ -85,28 +80,6 @@ Rules:
             except Exception:
                 pass
         return self._fallback_classify(current_state, patient_update)
-
-    def _build_model(self):
-        if os.getenv("OPENAI_API_KEY"):
-            try:
-                return ChatOpenAI(
-                    model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-                    api_key=os.getenv("OPENAI_API_KEY"),
-                    temperature=0,
-                )
-            except Exception:
-                return None
-        if os.getenv("GITHUB_TOKEN"):
-            try:
-                return ChatOpenAI(
-                    model=os.getenv("GITHUB_MODEL", "gpt-4o"),
-                    api_key=os.getenv("GITHUB_TOKEN"),
-                    base_url="https://models.inference.ai.azure.com",
-                    temperature=0,
-                )
-            except Exception:
-                return None
-        return None
 
     def _handle_decision(self, current_state, patient_update, decision):
         if decision.action == "completion":
