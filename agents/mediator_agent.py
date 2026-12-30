@@ -11,6 +11,9 @@ _NEGATION = re.compile(
 )
 
 
+_CLAUSE_BREAK = re.compile(r"[\n\r.!?;,:؟،؛]")
+
+
 def normalise(text: str) -> str:
     """Lower-case and fold Arabic spelling variants so "ألم" and "الم" match."""
     return _DIACRITICS.sub("", (text or "").lower()).translate(_ARABIC_FOLD)
@@ -32,7 +35,19 @@ class MediatorAgent:
         "loss of consciousness",
         "lost consciousness",
         "passed out",
-        "faint",
+        "fainted",
+        "fainting",
+        "feel faint",
+        "feeling faint",
+        "felt faint",
+        "can not breathe",
+        "trouble breathing",
+        "struggling to breathe",
+        "pain in my chest",
+        "pain in the chest",
+        "stop the bleeding",
+        "مش قادر اتنفس",
+        "مش قادرة اتنفس",
         "seizure",
         "نزيف شديد",
         "صعوبة تنفس",
@@ -280,7 +295,9 @@ class MediatorAgent:
         # Very short terms must also end a word ("pushed" is not "pus").
         end = r"(?![a-z])" if term.isascii() and len(term) <= 3 else ""
         for match in re.finditer(start + re.escape(term) + end, text):
-            if not _NEGATION.search(text[max(0, match.start() - 60):match.start()].strip()):
+            # A negation only covers its own clause: "Any better? No. Chest pain" is an emergency.
+            clause = _CLAUSE_BREAK.split(text[max(0, match.start() - 60):match.start()])[-1]
+            if not _NEGATION.search(clause.strip()):
                 return True
         return False
 

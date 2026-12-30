@@ -28,6 +28,14 @@ def submit(symptoms, patient=None):
         ("pus from the wound", "High"),
         ("walked around campus, pushed a little", "Low"),
         ("no fever, no chest pain", "Low"),
+        ("Any better? No\nChest pain since this morning", "Critical"),
+        ("Wound check - no\nheavy bleeding since 3am", "Critical"),
+        ("I can not breathe", "Critical"),
+        ("trouble breathing", "Critical"),
+        ("pain in my chest", "Critical"),
+        ("I can't stop the bleeding", "Critical"),
+        ("مش قادر اتنفس", "Critical"),
+        ("faint redness around the incision", "Moderate"),
     ],
 )
 def test_warning_signs(symptoms, risk):
