@@ -1,6 +1,31 @@
 # Agentic RAG Post-Op Triage Support System
 
+[![ci](https://github.com/loka0001/Medical-Agentic-RAG/actions/workflows/ci.yml/badge.svg)](https://github.com/loka0001/Medical-Agentic-RAG/actions/workflows/ci.yml)
+
 AI-assisted post-operative triage and recovery follow-up system.
+
+**[Live demo](https://medical-agentic-rag.vercel.app)**: shared by all visitors and reset without notice. Do not enter real patient data.
+
+![The dashboard after a patient update is routed to doctor review](docs/dashboard.png)
+
+## Why it matters
+
+After surgery, patients report symptoms in their own words and most are routine. The risk is the one that is not. This sorts updates into routine guidance, doctor review or emergency advice, and keeps a doctor in the loop.
+
+## How it works
+
+```mermaid
+flowchart LR
+  P[Patient update] --> I[Structure the report] --> M[Mediator]
+  K[(Protocols)] --> M
+  M -->|Low| F[Plan delivered]
+  M -->|Moderate / High| D[Doctor review] --> F
+  M -->|Critical| E[Emergency advice]
+  F -->|follow-up| M
+```
+
+The risk level comes first from rules that look for warning signs in English and Arabic, in both the patient's own words and the structured report. A language model, when configured, can raise the level but never lower it.
+
 
 ## What this system is
 
@@ -34,7 +59,7 @@ AI-assisted post-operative triage and recovery follow-up system.
 
 ## How RAG works
 
-`RagService` supports four retrieval modes:
+`RagService` supports four retrieval modes. `faiss_openai` needs an API key plus `faiss-cpu` and `langchain-community`; `faiss_local` needs `sentence-transformers` with a model already downloaded. Without them it uses TF-IDF, which is what the live demo runs:
 
 - `faiss_openai`
 - `faiss_local`
@@ -52,9 +77,7 @@ RAG is used in two places:
 1. `MediatorAgent` decision support
 2. Direct document-grounded Q&A through `/api/rag/answer`
 
-Uploaded entries are persisted in:
-
-- `data/rag_entries.json`
+Uploaded entries are persisted in `data/rag_entries.json` (or under `DATA_DIR`). If nothing matches a question, the answer says so.
 
 ## Upload behavior
 
@@ -71,7 +94,7 @@ If a PDF has no extractable text:
 - the response includes:
   `No extractable text found. Scanned PDFs require OCR, which is not enabled.`
 
-This project does not include OCR.
+Files are limited to 5 MB. This project does not include OCR.
 
 ## Fallback behavior
 
@@ -98,9 +121,11 @@ This project does not include OCR.
 
 ## How to run
 
+Python 3.10 or later.
+
 ```bash
 pip install -r requirements.txt
-cp .env.example .env
+cp .env.example .env      # keys are optional
 uvicorn api.app:app --reload
 ```
 
@@ -156,7 +181,20 @@ POST /api/rag/answer
 }
 ```
 
+## Test
+
+```bash
+pip install pytest httpx
+pytest
+```
+
+The tests run offline on the rule-based path: triage flows, warning signs, patient isolation, retrieval and upload limits. The model-backed path is not tested automatically. CI runs them with a lint check.
+
 ## Limitations
+
+- Keyword rules miss symptoms phrased in unexpected ways, and they have not been clinically validated
+- There is no authentication or access control
+- Pending cases and follow-up state are held in memory. On serverless hosting they can disappear between requests
 
 - This is triage support only and not a substitute for professional medical advice
 - Direct cloud LLM calls depend on valid credentials and working network access
@@ -166,3 +204,7 @@ POST /api/rag/answer
 ## Disclaimer
 
 This system provides triage support and recovery follow-up assistance only. It is not a substitute for professional medical advice, diagnosis, or treatment.
+
+## License
+
+[MIT](LICENSE)
