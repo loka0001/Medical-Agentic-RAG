@@ -1,11 +1,5 @@
-import os
-
-from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
-
+from agents.llm import make_model
 from schemas import RiskLevel
-
-load_dotenv()
 
 
 class PatientMessageService:
@@ -21,7 +15,7 @@ class PatientMessageService:
     }
 
     def __init__(self):
-        self.model = self._build_model()
+        self.model = make_model(temperature=0.1)
 
     def generate_patient_message(self, decision):
         fallback = self._fallback_message(decision)
@@ -45,28 +39,6 @@ class PatientMessageService:
         if not decision.requires_doctor_communication and decision.risk_level in self.REVIEWED_FALLBACKS:
             return self.REVIEWED_FALLBACKS[decision.risk_level]
         return self.FALLBACKS[decision.risk_level]
-
-    def _build_model(self):
-        if os.getenv("OPENAI_API_KEY"):
-            try:
-                return ChatOpenAI(
-                    model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-                    api_key=os.getenv("OPENAI_API_KEY"),
-                    temperature=0.1,
-                )
-            except Exception:
-                return None
-        if os.getenv("GITHUB_TOKEN"):
-            try:
-                return ChatOpenAI(
-                    model=os.getenv("GITHUB_MODEL", "gpt-4o"),
-                    api_key=os.getenv("GITHUB_TOKEN"),
-                    base_url="https://models.inference.ai.azure.com",
-                    temperature=0.1,
-                )
-            except Exception:
-                return None
-        return None
 
     def _text(self, response):
         content = getattr(response, "content", response)

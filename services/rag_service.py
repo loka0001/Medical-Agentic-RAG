@@ -6,9 +6,12 @@ from pathlib import Path
 
 import numpy as np
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from sklearn.feature_extraction.text import TfidfVectorizer
+from langchain_openai import OpenAIEmbeddings
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+
+from agents.llm import make_model
+from services.paths import data_dir
 
 try:
     import faiss
@@ -62,14 +65,14 @@ class RagService:
     ]
 
     def __init__(self):
-        self.entries_path = Path("data/rag_entries.json")
+        self.entries_path = data_dir() / "rag_entries.json"
         self.entries_path.parent.mkdir(parents=True, exist_ok=True)
         self.entries: list[dict] = []
         self.splitter = self._build_splitter()
         self.last_error = None
         self.openai_embeddings = self._build_openai_embeddings()
         self.local_model = self._build_local_model()
-        self.model = self._build_model()
+        self.model = make_model()
         self.openai_vectorstore = None
         self.local_index = None
         self.local_matrix = None
@@ -286,28 +289,6 @@ class RagService:
             self.last_error = f"local_embedding_init_failed: {exc}"
             return None
 
-    def _build_model(self):
-        if os.getenv("OPENAI_API_KEY"):
-            try:
-                return ChatOpenAI(
-                    model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-                    api_key=os.getenv("OPENAI_API_KEY"),
-                    temperature=0,
-                )
-            except Exception:
-                return None
-        if os.getenv("GITHUB_TOKEN"):
-            try:
-                return ChatOpenAI(
-                    model=os.getenv("GITHUB_MODEL", "gpt-4o"),
-                    api_key=os.getenv("GITHUB_TOKEN"),
-                    base_url="https://models.inference.ai.azure.com",
-                    temperature=0,
-                )
-            except Exception:
-                return None
-        return None
-
     def _load_entries(self):
         if not self.entries_path.exists():
             return
@@ -403,7 +384,7 @@ class RagService:
                 self.local_index = None
                 self.local_matrix = None
         try:
-            self.tfidf_vectorizer = TfidfVectorizer(ngram_range=(1, 2), token_pattern=r"(?u)\b\w+\b")
+            self.tfidf_vectorizer = TfidfVectorizer(ngram_range=(1, 2), token_pattern=r"(?u)\b\w+\b", stop_words="english")
             self.tfidf_matrix = self.tfidf_vectorizer.fit_transform(texts)
             self.mode = "tfidf_vector"
             return
@@ -420,10 +401,13 @@ class RagService:
             if score <= 0:
                 continue
             results.append(self._format_result_from_entry(self.entries[index], float(score)))
-        return results or self._keyword_search("", k)
+        return results
 
     def _keyword_search(self, query, k):
-        terms = [term for term in re.findall(r"[\w\u0600-\u06FF]+", query.lower()) if len(term) > 1]
+        terms = [
+            term for term in re.findall(r"[\w\u0600-\u06FF]+", query.lower())
+            if len(term) > 1 and term not in ENGLISH_STOP_WORDS
+        ]
         scored = []
         for entry in self.entries:
             haystack = f"{entry.get('source', '')} {entry.get('content', '')}".lower()
@@ -431,9 +415,7 @@ class RagService:
             if score:
                 scored.append(self._format_result_from_entry(entry, float(score)))
         scored.sort(key=lambda item: item.get("score", 0), reverse=True)
-        if scored:
-            return scored[:k]
-        return [self._format_result_from_entry(entry, None) for entry in self.entries[:k]]
+        return scored[:k]
 
     def _format_result_from_entry(self, entry, score):
         return self._format_result(entry.get("content", ""), self._entry_metadata(entry), score)

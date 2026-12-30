@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="data:,">
     <title>Post-Op Triage & RAG Support</title>
     <style>
         :root {
@@ -248,6 +249,7 @@
                 padding: 16px;
             }
         }
+            .demo-note { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #fef3c7; color: #78350f; }
     </style>
 </head>
 <body>
@@ -255,6 +257,7 @@
         <section class="card">
             <h1>Post-Op Triage &amp; RAG Support</h1>
             <p>AI-assisted triage, doctor review, and document-grounded recovery support.</p>
+            <p class="demo-note"><strong>Demo, not a medical device.</strong> Entries are shared with every visitor. Do not enter real patient data.</p>
         </section>
 
         <div id="global-alert" class="alert"></div>
@@ -432,6 +435,10 @@
             documents: null
         };
 
+        // Patient text and uploaded documents are untrusted: escape before using innerHTML.
+        const esc = (value) => String(value ?? "").replace(/[&<>"']/g,
+            (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
         const statusLabels = {
             plan_delivered: "Plan delivered to patient",
             doctor_review_required: "Doctor review required",
@@ -472,11 +479,11 @@
         function renderRiskBadge(risk) {
             const label = risk || "Unknown";
             const klass = (risk || "low").toLowerCase();
-            return `<span class="badge ${klass}">${label}</span>`;
+            return `<span class="badge ${esc(klass)}">${esc(label)}</span>`;
         }
 
         function renderPlan(plan) {
-            const steps = (plan?.steps || []).map(step => `<li>${step.instruction}</li>`).join("");
+            const steps = (plan?.steps || []).map(step => `<li>${esc(step.instruction)}</li>`).join("");
             return steps ? `<ol class="list-clean">${steps}</ol>` : "<p>No recovery plan available.</p>";
         }
 
@@ -486,11 +493,11 @@
             }
             return sources.map(source => `
                 <div class="mini-card">
-                    <strong>${source.source || "unknown"}</strong>
+                    <strong>${esc(source.source || "unknown")}</strong>
                     <div class="meta-grid">
-                        <div class="meta-item"><small>Score</small><strong>${source.score ?? "-"}</strong></div>
+                        <div class="meta-item"><small>Score</small><strong>${esc(source.score ?? "-")}</strong></div>
                     </div>
-                    <pre>${source.content_preview || source.content || ""}</pre>
+                    <pre>${esc(source.content_preview || source.content || "")}</pre>
                 </div>
             `).join("");
         }
@@ -501,12 +508,12 @@
             }
             return results.map(item => `
                 <div class="mini-card">
-                    <strong>${item.source || "unknown"}</strong>
+                    <strong>${esc(item.source || "unknown")}</strong>
                     <div class="meta-grid">
-                        <div class="meta-item"><small>Score</small><strong>${item.score ?? "-"}</strong></div>
-                        <div class="meta-item"><small>Doc Type</small><strong>${item.doc_type || "-"}</strong></div>
+                        <div class="meta-item"><small>Score</small><strong>${esc(item.score ?? "-")}</strong></div>
+                        <div class="meta-item"><small>Doc Type</small><strong>${esc(item.doc_type || "-")}</strong></div>
                     </div>
-                    <pre>${item.content || ""}</pre>
+                    <pre>${esc(item.content || "")}</pre>
                 </div>
             `).join("");
         }
@@ -515,12 +522,12 @@
             return `
                 <div class="result-block">
                     <div class="meta-grid">
-                        <div class="meta-item"><small>Audience</small><strong>${answer.audience || "-"}</strong></div>
-                        <div class="meta-item"><small>Mode</small><strong>${answer.mode || "-"}</strong></div>
+                        <div class="meta-item"><small>Audience</small><strong>${esc(answer.audience || "-")}</strong></div>
+                        <div class="meta-item"><small>Mode</small><strong>${esc(answer.mode || "-")}</strong></div>
                     </div>
                     <div class="mini-card">
                         <strong>Document-grounded answer</strong>
-                        <pre>${answer.answer || "-"}</pre>
+                        <pre>${esc(answer.answer || "-")}</pre>
                     </div>
                     <div class="mini-card">
                         <strong>Sources</strong>
@@ -532,12 +539,16 @@
 
         function renderResult(data) {
             const panel = document.getElementById("result-panel");
+            // On a phone the result sits far below the forms, so bring it into view.
+            if (data && window.innerWidth < 900) {
+                requestAnimationFrame(() => panel.scrollIntoView({ behavior: "smooth", block: "start" }));
+            }
             if (!data) {
                 panel.innerHTML = "<p>No result yet.</p>";
                 return;
             }
             if (data.status === "error") {
-                panel.innerHTML = `<div class="mini-card"><strong>Error</strong><pre>${data.message || "Unknown error."}</pre></div>`;
+                panel.innerHTML = `<div class="mini-card"><strong>Error</strong><pre>${esc(data.message || "Unknown error.")}</pre></div>`;
                 return;
             }
             if (data.answer && data.sources) {
@@ -548,8 +559,8 @@
                 panel.innerHTML = `
                     <div class="result-block">
                         <div class="meta-grid">
-                            <div class="meta-item"><small>Mode</small><strong>${data.mode || "-"}</strong></div>
-                            <div class="meta-item"><small>Query</small><strong>${data.query || "-"}</strong></div>
+                            <div class="meta-item"><small>Mode</small><strong>${esc(data.mode || "-")}</strong></div>
+                            <div class="meta-item"><small>Query</small><strong>${esc(data.query || "-")}</strong></div>
                         </div>
                         ${renderRagResults(data.results)}
                     </div>
@@ -562,14 +573,14 @@
                 <div class="result-block">
                     <div>${renderRiskBadge(data.risk_level)}</div>
                     <div class="meta-grid">
-                        <div class="meta-item"><small>Status</small><strong>${statusText}</strong></div>
-                        <div class="meta-item"><small>Next Action</small><strong>${nextActionText}</strong></div>
-                        <div class="meta-item"><small>Patient ID</small><strong>${data.patient_id || "-"}</strong></div>
-                        <div class="meta-item"><small>Doctor Review Required</small><strong>${data.doctor_review_required ? "Yes" : "No"}</strong></div>
+                        <div class="meta-item"><small>Status</small><strong>${esc(statusText)}</strong></div>
+                        <div class="meta-item"><small>Next Action</small><strong>${esc(nextActionText)}</strong></div>
+                        <div class="meta-item"><small>Patient ID</small><strong>${esc(data.patient_id || "-")}</strong></div>
+                        <div class="meta-item"><small>Doctor Review Required</small><strong>${esc(data.doctor_review_required ? "Yes" : "No")}</strong></div>
                     </div>
                     <div class="mini-card">
                         <strong>Patient Message</strong>
-                        <pre>${data.patient_message || "-"}</pre>
+                        <pre>${esc(data.patient_message || "-")}</pre>
                     </div>
                     <div class="mini-card">
                         <strong>Recovery Plan</strong>
@@ -577,11 +588,11 @@
                     </div>
                     <div class="mini-card">
                         <strong>Reasoning</strong>
-                        <pre>${data.reasoning || data.risk_reason || "-"}</pre>
+                        <pre>${esc(data.reasoning || data.risk_reason || "-")}</pre>
                     </div>
                     <div class="mini-card">
                         <strong>Retrieved Context Summary</strong>
-                        <pre>${data.retrieved_context_summary || "-"}</pre>
+                        <pre>${esc(data.retrieved_context_summary || "-")}</pre>
                     </div>
                     <div class="mini-card">
                         <strong>RAG Sources</strong>
@@ -600,28 +611,30 @@
             queue.innerHTML = appState.pendingCases.map(item => `
                 <div class="queue-item">
                     <div class="inline-actions" style="justify-content:space-between;">
-                        <strong>${item.patient_id}</strong>
+                        <strong>${esc(item.patient_id)}</strong>
                         ${renderRiskBadge(item.risk_level)}
                     </div>
-                    <p><strong>Symptoms:</strong> ${item.symptoms || "-"}</p>
-                    <p><strong>Reason:</strong> ${item.reasoning || "-"}</p>
-                    <p><strong>RAG context:</strong> ${item.retrieved_context_summary || "-"}</p>
-                    <p><strong>Top source:</strong> ${item.sources?.[0]?.source || "-"}</p>
-                    <button type="button" class="secondary" onclick="selectPendingCase('${item.patient_id}')">Load into doctor review</button>
+                    <p><strong>Symptoms:</strong> ${esc(item.symptoms || "-")}</p>
+                    <p><strong>Reason:</strong> ${esc(item.reasoning || "-")}</p>
+                    <p><strong>RAG context:</strong> ${esc(item.retrieved_context_summary || "-")}</p>
+                    <p><strong>Top source:</strong> ${esc(item.sources?.[0]?.source || "-")}</p>
+                    <button type="button" class="secondary" data-patient="${esc(item.patient_id)}">Load into doctor review</button>
                 </div>
             `).join("");
+            queue.querySelectorAll("button[data-patient]").forEach(button =>
+                button.addEventListener("click", () => selectPendingCase(button.dataset.patient)));
         }
 
         function renderSystemState(state) {
             const panel = document.getElementById("state-panel");
             if (!state || state.status === "error") {
-                panel.innerHTML = `<p>${state?.message || "Unable to load system state."}</p>`;
+                panel.innerHTML = `<p>${esc(state?.message || "Unable to load system state.")}</p>`;
                 return;
             }
-            const pending = (state.pending_patient_ids || []).map(id => `<span class="chip">${id}</span>`).join("");
-            const last = (state.last_decision_patient_ids || []).map(id => `<span class="chip">${id}</span>`).join("");
-            const mentor = Object.entries(state.mentor_states || {}).map(([id, step]) => `<li>${id}: step ${step}</li>`).join("");
-            const docs = (state.documents || []).map(doc => `<li>${doc.source} | chunks: ${doc.chunks} | type: ${doc.doc_type || "-"}</li>`).join("");
+            const pending = (state.pending_patient_ids || []).map(id => `<span class="chip">${esc(id)}</span>`).join("");
+            const last = (state.last_decision_patient_ids || []).map(id => `<span class="chip">${esc(id)}</span>`).join("");
+            const mentor = Object.entries(state.mentor_states || {}).map(([id, step]) => `<li>${esc(id)}: step ${esc(step)}</li>`).join("");
+            const docs = (state.documents || []).map(doc => `<li>${esc(doc.source)} | chunks: ${esc(doc.chunks)} | type: ${esc(doc.doc_type || "-")}</li>`).join("");
             panel.innerHTML = `
                 <div class="result-block">
                     <div class="mini-card">
@@ -644,11 +657,11 @@
                             documents: state.rag_health?.documents,
                             last_error: state.rag_health?.last_error,
                             vector_available: state.rag_health?.vector_available
-                        }, null, 2)}</pre>
+                        }, null, 2).replace(/</g, "&lt;")}</pre>
                     </div>
                     <div class="mini-card">
                         <strong>Storage Summary</strong>
-                        <pre>${JSON.stringify(state.storage_summary || {}, null, 2)}</pre>
+                        <pre>${JSON.stringify(state.storage_summary || {}, null, 2).replace(/</g, "&lt;")}</pre>
                     </div>
                     <div class="mini-card">
                         <strong>Documents</strong>
@@ -661,14 +674,14 @@
         function renderDocuments(data) {
             const panel = document.getElementById("documents-panel");
             if (!data || data.status === "error") {
-                panel.innerHTML = `<p>${data?.message || "Unable to load documents."}</p>`;
+                panel.innerHTML = `<p>${esc(data?.message || "Unable to load documents.")}</p>`;
                 return;
             }
             const ragDocs = (data.rag_documents || []).map(doc => `
-                <li>${doc.source} | chunks: ${doc.chunks} | type: ${doc.doc_type || "-"}${doc.path ? ` | ${doc.path}` : ""}${doc.created_at ? ` | ${doc.created_at}` : ""}</li>
+                <li>${esc(doc.source)} | chunks: ${esc(doc.chunks)} | type: ${esc(doc.doc_type || "-")}${esc(doc.path ? ` | ${doc.path}` : "")}${esc(doc.created_at ? ` | ${doc.created_at}` : "")}</li>
             `).join("");
             const storedDocs = (data.stored_documents || []).map(doc => `
-                <li>${doc.source}${doc.path ? ` | ${doc.path}` : ""}${doc.created_at ? ` | ${doc.created_at}` : ""}</li>
+                <li>${esc(doc.source)}${esc(doc.path ? ` | ${doc.path}` : "")}${esc(doc.created_at ? ` | ${doc.created_at}` : "")}</li>
             `).join("");
             panel.innerHTML = `
                 <div class="result-block">
@@ -710,8 +723,8 @@
                 if (data.status === "error") {
                     showError(data.message || "Patient submit failed.");
                 } else {
-                    document.getElementById("doctor-patient-id").value = patientId;
-                    document.getElementById("followup-patient-id").value = patientId;
+                    document.getElementById("doctor-patient-id").value = data.patient_id;
+                    document.getElementById("followup-patient-id").value = data.patient_id;
                     showSuccess(statusLabels[data.status] || "Patient update submitted.");
                     await refreshState();
                 }

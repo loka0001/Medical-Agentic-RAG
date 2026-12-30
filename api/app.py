@@ -1,10 +1,11 @@
+import logging
 import sys
 from enum import Enum
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,10 @@ if str(ROOT) not in sys.path:
 
 from orchestrator import SystemOrchestrator
 from schemas import DoctorFeedback, PatientFeedback, PatientInput
+from services.paths import data_dir
+
+logger = logging.getLogger(__name__)
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 
 class RagIngestRequest(BaseModel):
@@ -70,7 +75,8 @@ async def submit_patient(patient_input: PatientInput):
 @app.post("/api/doctor/feedback")
 async def doctor_feedback(feedback: DoctorFeedback):
     try:
-        return _dump(orchestrator.process_doctor_feedback(feedback))
+        result = _dump(orchestrator.process_doctor_feedback(feedback))
+        return JSONResponse(result, status_code=404) if result["status"] == "error" else result
     except Exception as exc:
         return _error("doctor_feedback", exc)
 
@@ -78,7 +84,8 @@ async def doctor_feedback(feedback: DoctorFeedback):
 @app.post("/api/patient/feedback")
 async def patient_feedback(feedback: PatientFeedback):
     try:
-        return _dump(orchestrator.process_patient_feedback(feedback))
+        result = _dump(orchestrator.process_patient_feedback(feedback))
+        return JSONResponse(result, status_code=404) if result["status"] == "error" else result
     except Exception as exc:
         return _error("patient_feedback", exc)
 
@@ -105,10 +112,13 @@ async def rag_upload(file: UploadFile = File(...)):
     if suffix not in {".pdf", ".txt", ".md"}:
         raise HTTPException(status_code=400, detail="Unsupported file type.")
     try:
-        uploads = ROOT / "data" / "uploads"
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="File is larger than 5 MB.")
+        uploads = data_dir() / "uploads"
         uploads.mkdir(parents=True, exist_ok=True)
         target = uploads / f"{uuid4().hex}_{Path(file.filename).name}"
-        target.write_bytes(await file.read())
+        target.write_bytes(content)
         return _dump(orchestrator.ingest_file(target, source=file.filename))
     except HTTPException:
         raise
@@ -146,7 +156,10 @@ async def case_history(patient_id: str):
 
 
 def _error(where, exc):
-    return {"status": "error", "message": str(exc), "where": where}
+    logger.exception("%s failed", where)
+    status = 400 if isinstance(exc, ValueError) else 500
+    message = str(exc) if status == 400 else "The server could not complete the request."
+    return JSONResponse({"status": "error", "message": message, "where": where}, status_code=status)
 
 
 def _dump(value):
