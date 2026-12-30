@@ -25,3 +25,6 @@ build/
 Thumbs.db
 .idea/
 .vscode/
+
+# Runtime data: may contain patient text
+data/

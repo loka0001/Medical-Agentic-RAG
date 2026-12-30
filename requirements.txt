@@ -1,9 +1,10 @@
 fastapi
 uvicorn
 python-multipart
-pydantic
+pydantic>=2.7
 python-dotenv
-langchain-openai
+langchain>=1.0
+langchain-openai>=1.0
 langchain-text-splitters
 pypdf
 scikit-learn
